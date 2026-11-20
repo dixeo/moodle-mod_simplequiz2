@@ -218,6 +218,47 @@ require([networkChecksConfig.module, 'core/ajax'], function(Network, Ajax) {
                     }
                 });
         },
+        // (k) Transport failures of core/ajax, in the Moodle 4.x (jQuery) and 5.x (fetch) forms.
+        function() {
+            var counting = Ajax.call;
+            var request = {methodname: 'core_get_string', args: {stringid: 'ok', component: 'core'}};
+            var outcome = function(failure, timeout) {
+                Ajax.call = function() {
+                    return [Promise.reject(failure)];
+                };
+                var promise = Network.call(request, {timeout: timeout});
+                Ajax.call = counting;
+                return promise.then(function() {
+                    return 'resolved';
+                }, function(err) {
+                    return err && err.connection === true ? err.reason : 'server';
+                });
+            };
+            var abort = new Error('The operation was aborted.');
+            abort.name = 'AbortError';
+            var expected = [
+                ['', 20000, 'network'],
+                ['timeout', 20000, 'timeout'],
+                ['abort', 20000, 'abort'],
+                [new SyntaxError('Unexpected token <'), 20000, 'parse'],
+                [{readyState: 0, status: 0}, 20000, 'network'],
+                [abort, 20000, 'timeout'],
+                [abort, 0, 'abort'],
+                [new TypeError('Failed to fetch'), 20000, 'network'],
+                [new Error('HTTP 502: Bad Gateway'), 20000, 'network'],
+                [new Error('HTTP 504: '), 20000, 'network'],
+                [{errorcode: 'x', message: 'm'}, 20000, 'server'],
+                [new Error('missing response'), 20000, 'server'],
+            ];
+            return Promise.all(expected.map(function(item) {
+                return outcome(item[0], item[1]);
+            })).then(function(results) {
+                var want = expected.map(function(item) {
+                    return item[2];
+                });
+                check('k', results.join() === want.join(), results.join());
+            });
+        },
     ];
 
     checks.reduce(function(chain, next) {
