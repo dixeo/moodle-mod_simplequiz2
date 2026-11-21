@@ -19,4 +19,5 @@ Feature: Simple quiz web service calls survive a lost connection
     And I should see "PASS i"
     And I should see "PASS j"
     And I should see "PASS k"
+    And I should see "PASS l"
     And I should not see "FAIL"

@@ -115,7 +115,7 @@ define([
      * reject with a string ('', 'timeout', 'abort', an HTTP status text), a parse error (proxy
      * error page) or the bare jqXHR. Any other Error, such as a TypeError thrown by handler code,
      * is not a connection failure. Transport failures of the Moodle 5.x core/ajax are Error
-     * instances too; call() and callMany() tag them before they reach the caller (see
+     * instances too; call(), callMany() and settle() tag them before they reach the caller (see
      * isFetchFailure()).
      *
      * @param {*} err Rejection value
@@ -194,7 +194,12 @@ define([
      * Turn a core/ajax deferred into a native promise that rejects with a tagged connection error
      * on a connection failure and with the server error unchanged otherwise.
      *
-     * @param {object} deferred Promise returned by core/ajax (jQuery on Moodle 4.x, native on 5.x)
+     * Promises of other modules built on core/ajax, such as core/fragment, must pass through here
+     * before they reach retryRead(), a retry window or isConnectionError(). Wrap a deferred that
+     * resolves with several values (core/fragment: html and js) in a native promise first, since
+     * only the first value is kept.
+     *
+     * @param {object} deferred Promise whose rejection is a core/ajax failure (jQuery or native)
      * @param {number} [timeout=TIMEOUT_NONE] Timeout of the call, in milliseconds
      * @returns {Promise}
      */
@@ -487,6 +492,7 @@ define([
         READ_RETRY_DELAY_MS: READ_RETRY_DELAY_MS,
         connectionError: connectionError,
         isConnectionError: isConnectionError,
+        settle: settle,
         callMany: callMany,
         call: call,
         fetchWithTimeout: fetchWithTimeout,
