@@ -35,12 +35,27 @@ define([
     /** @type {Map<string, Promise<void>>} In-flight slot resets keyed by question id. */
     const resetSlotPromises = new Map();
 
+    /** @type {number} Answer editors per question (MOD_SIMPLEQUIZ2_MAX_ANSWER_NB), set once by the form. */
+    let maxAnswers = 8;
+
     /**
      * @param {Object} options Base TinyMCE options from mod_form.php.
      */
     const setTinyBaseOptions = (options) => {
         tinyBaseOptions = options;
     };
+
+    /**
+     * @param {number} value Answer editors per question, from mod_form.php.
+     */
+    const setMaxAnswers = (value) => {
+        maxAnswers = value;
+    };
+
+    /**
+     * @return {number} Answer editors per question.
+     */
+    const getMaxAnswers = () => maxAnswers;
 
     /**
      * @param {HTMLTextAreaElement} textarea
@@ -298,7 +313,7 @@ define([
      */
     const getEditorElementIds = (questionId) => {
         const ids = [questionTextElementId(questionId)];
-        for (let answerId = 0; answerId < 5; answerId++) {
+        for (let answerId = 0; answerId < maxAnswers; answerId++) {
             ids.push(answerElementId(questionId, answerId));
         }
         ids.push(correctFeedbackElementId(questionId));
@@ -744,7 +759,7 @@ define([
             appendFitems(fieldsWrap, questionFitem, companions.format, companions.itemid);
         }
 
-        for (let answerId = 0; answerId < 5; answerId++) {
+        for (let answerId = 0; answerId < maxAnswers; answerId++) {
             const group = document.createElement('div');
             group.className = 'simplequiz2-answer-group';
             group.dataset.answerid = String(answerId);
@@ -807,12 +822,14 @@ define([
                 field.addEventListener('input', handler);
             }
         });
-        for (let answerId = 0; answerId < 5; answerId++) {
+        for (let answerId = 0; answerId < maxAnswers; answerId++) {
             bindEditorValidationListener(getTextarea(answerElementId(questionId, answerId)), handler);
         }
     };
 
     return {
+        setMaxAnswers,
+        getMaxAnswers,
         stripEmptyHtml,
         questionTextElementId,
         answerElementId,

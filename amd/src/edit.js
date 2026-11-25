@@ -70,7 +70,7 @@ define(['mod_simplequiz2/editor_helpers', 'core/str', 'core/templates', 'core/no
      */
     const countAnswersWithContent = function(questionId) {
         let count = 0;
-        for (let answerId = 0; answerId < 5; answerId++) {
+        for (let answerId = 0; answerId < EditorHelpers.getMaxAnswers(); answerId++) {
             if (EditorHelpers.hasEditorContent(EditorHelpers.answerElementId(questionId, answerId))) {
                 count++;
             }
@@ -88,7 +88,7 @@ define(['mod_simplequiz2/editor_helpers', 'core/str', 'core/templates', 'core/no
         if (EditorHelpers.hasEditorContent(EditorHelpers.questionTextElementId(questionId))) {
             return true;
         }
-        for (let answerId = 0; answerId < 5; answerId++) {
+        for (let answerId = 0; answerId < EditorHelpers.getMaxAnswers(); answerId++) {
             if (EditorHelpers.hasEditorContent(EditorHelpers.answerElementId(questionId, answerId))) {
                 return true;
             }
@@ -113,9 +113,12 @@ define(['mod_simplequiz2/editor_helpers', 'core/str', 'core/templates', 'core/no
         stringCache: {},
         contextId: 0,
 
-        init: async function(tinyBaseOptions, contextId) {
+        init: async function(tinyBaseOptions, contextId, maxAnswers) {
             if (tinyBaseOptions) {
                 EditorHelpers.setTinyBaseOptions(tinyBaseOptions);
+            }
+            if (maxAnswers) {
+                EditorHelpers.setMaxAnswers(maxAnswers);
             }
             this.contextId = contextId;
             const that = this;
@@ -531,7 +534,7 @@ define(['mod_simplequiz2/editor_helpers', 'core/str', 'core/templates', 'core/no
                 incorrectfeedback: EditorHelpers.getEditorHtml(EditorHelpers.incorrectFeedbackElementId(questionId)),
             };
 
-            for (let answerId = 0; answerId < 5; answerId++) {
+            for (let answerId = 0; answerId < EditorHelpers.getMaxAnswers(); answerId++) {
                 const answerHtml = EditorHelpers.getEditorHtml(EditorHelpers.answerElementId(questionId, answerId));
                 if (EditorHelpers.stripEmptyHtml(answerHtml) === '') {
                     continue;

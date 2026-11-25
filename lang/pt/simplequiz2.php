@@ -21,6 +21,7 @@
  * @copyright  2024 Dixeo (contact@dixeo.com)
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 $string['addquestion'] = 'Adicionar uma pergunta';
 $string['api_attemptresults'] = 'Obter os resultados da tentativa';
 $string['api_questionresults'] = 'Obter os resultados da pergunta';

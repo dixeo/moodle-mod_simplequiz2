@@ -22,6 +22,7 @@
  * @author     Pierre FACQ
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 $string['addquestion'] = "Aggiungi una domanda";
 $string['api_attemptresults'] = 'Ottieni i risultati del tentativo';
 $string['api_questionresults'] = 'Ottieni i risultati della domanda';

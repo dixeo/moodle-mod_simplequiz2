@@ -35,6 +35,7 @@ use moodle_exception;
 use qtype_multichoice;
 use stdClass;
 use stored_file_creation_exception;
+
 use function add_moduleinfo;
 use function get_course;
 use function question_make_default_categories;

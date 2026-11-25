@@ -141,4 +141,72 @@ final class backup_restore_test extends \restore_date_testcase {
         $this->assertNotFalse($restoredfile);
         $this->assertSame('correct image bytes', $restoredfile->get_content());
     }
+
+    /**
+     * A file in the seventh answer of an eight-answer question is backed up and restored under slot 12.
+     *
+     * @covers \mod_simplequiz2\util\file_itemid::answer
+     */
+    public function test_backup_restore_preserves_files_of_answers_six_to_eight(): void {
+        global $DB;
+
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $course = $this->getDataGenerator()->create_course();
+        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_simplequiz2')->create_instance([
+            'course' => $course->id,
+            'name' => 'Eight answers quiz',
+        ]);
+        $cm = get_coursemodule_from_instance('simplequiz2', $quiz->id, $course->id, false, MUST_EXIST);
+        $context = \context_module::instance($cm->id);
+
+        $itemid = \mod_simplequiz2\util\file_itemid::answer(0, 6);
+        $this->assertSame(\mod_simplequiz2\util\file_itemid::BASE + 12, $itemid);
+        $fs = get_file_storage();
+        $fs->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_simplequiz2',
+            'filearea' => 'data',
+            'itemid' => $itemid,
+            'filepath' => '/',
+            'filename' => 'answer7.png',
+        ], 'answer seven bytes');
+
+        $answers = [];
+        for ($i = 0; $i < 8; $i++) {
+            $answers[] = (object) ['text' => '<p>Answer ' . ($i + 1) . '</p>', 'iscorrect' => $i < 3 ? 1 : 0];
+        }
+        $answers[6]->text = '<p><img src="@@PLUGINFILE@@/answer7.png" alt=""></p>';
+        $DB->set_field('simplequiz2', 'questions', json_encode([(object) [
+            'text' => '<p>Question</p>',
+            'correctfeedback' => '',
+            'partiallycorrectfeedback' => '',
+            'incorrectfeedback' => '',
+            'answers' => $answers,
+        ]]), ['id' => $quiz->id]);
+
+        $newcourseid = $this->backup_and_restore($course);
+
+        $restored = $DB->get_record('simplequiz2', ['course' => $newcourseid, 'name' => 'Eight answers quiz'], '*', MUST_EXIST);
+        $restoredcm = get_coursemodule_from_instance('simplequiz2', $restored->id, $newcourseid, false, MUST_EXIST);
+        $question = simplequiz2_normalize_question(json_decode($restored->questions)[0]);
+        $this->assertCount(8, $question->answers);
+        $this->assertStringContainsString('@@PLUGINFILE@@/answer7.png', ((object) $question->answers[6])->text);
+
+        $restoredcontextid = \context_module::instance($restoredcm->id)->id;
+        $file = $fs->get_file($restoredcontextid, 'mod_simplequiz2', 'data', $itemid, '/', 'answer7.png');
+        $this->assertNotFalse($file);
+        $this->assertSame('answer seven bytes', $file->get_content());
+
+        $url = file_rewrite_pluginfile_urls(
+            ((object) $question->answers[6])->text,
+            'pluginfile.php',
+            \context_module::instance($restoredcm->id)->id,
+            'mod_simplequiz2',
+            'data',
+            $itemid
+        );
+        $this->assertStringContainsString('/mod_simplequiz2/data/' . $itemid . '/answer7.png', $url);
+    }
 }

@@ -210,4 +210,38 @@ final class file_itemid_test extends \advanced_testcase {
             'filename' => $filename,
         ], $filename);
     }
+
+    /**
+     * Answers 1-5 keep the ids they had before, answers 6-8 use slots 11-13, and only slots 6-8 are feedback.
+     */
+    public function test_answer_slots(): void {
+        $this->assertSame(8, MOD_SIMPLEQUIZ2_MAX_ANSWER_NB);
+        for ($q = 0; $q < MOD_SIMPLEQUIZ2_MAX_QUESTION_NB; $q++) {
+            $base = file_itemid::BASE + $q * file_itemid::SLOTS_PER_QUESTION;
+            $reserved = [
+                file_itemid::question_text($q),
+                file_itemid::feedback($q, MOD_SIMPLEQUIZ2_FEEDBACK_CORRECT),
+                file_itemid::feedback($q, MOD_SIMPLEQUIZ2_FEEDBACK_PARTIAL),
+                file_itemid::feedback($q, MOD_SIMPLEQUIZ2_FEEDBACK_INCORRECT),
+            ];
+            $answers = [];
+            for ($a = 0; $a < MOD_SIMPLEQUIZ2_MAX_ANSWER_NB; $a++) {
+                $id = file_itemid::answer($q, $a);
+                $this->assertNotContains($id, $reserved);
+                $this->assertFalse(file_itemid::is_feedback($id));
+                $this->assertSame($q, file_itemid::question_order($id));
+                $answers[] = $id;
+            }
+            // Pre-change ids of answers 1-5, so files stored before the limit was raised stay in place.
+            $this->assertSame([$base + 1, $base + 2, $base + 3, $base + 4, $base + 5], array_slice($answers, 0, 5));
+            $this->assertSame([$base + 11, $base + 12, $base + 13], array_slice($answers, 5));
+            $this->assertSame(count($answers), count(array_unique($answers)));
+            foreach ([6, 7, 8] as $slot) {
+                $this->assertTrue(file_itemid::is_feedback($base + $slot));
+            }
+        }
+
+        $this->expectException(\coding_exception::class);
+        file_itemid::answer(0, MOD_SIMPLEQUIZ2_MAX_ANSWER_NB);
+    }
 }

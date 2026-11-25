@@ -102,6 +102,7 @@ class mod_simplequiz2_mod_form extends moodleform_mod {
         $PAGE->requires->js_call_amd('mod_simplequiz2/edit', 'init', [
             $this->get_tiny_base_options_for_js(),
             $this->context->id,
+            MOD_SIMPLEQUIZ2_MAX_ANSWER_NB,
         ]);
     }
 

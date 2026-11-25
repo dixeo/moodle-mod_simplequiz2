@@ -25,8 +25,12 @@ require_once($CFG->dirroot . '/mod/simplequiz2/lib.php');
  * File item ids in the mod_simplequiz2 "data" file area.
  *
  * Every editor field of a question owns one item id:
- * BASE + questionorder * SLOTS_PER_QUESTION + slot, where slot 0 is the question
- * text, 1..MOD_SIMPLEQUIZ2_MAX_ANSWER_NB the answers and 6..8 the combined feedback.
+ * BASE + questionorder * SLOTS_PER_QUESTION + slot. Slots:
+ * - 0: the question text;
+ * - 1..5: answers 1-5;
+ * - 6..8: the combined feedback (correct, incorrect, partially correct);
+ * - 11..13: answers 6-8 (SLOT_EXTRA_ANSWER_BASE onwards), placed after the feedback slots so the
+ *   ids of answers 1-5 and of the feedback never change.
  * BASE keeps every id above the item ids written by releases before 2.0.3
  * (question order + 1, concatenated answer ids, order * 10 + 6..8), so those
  * files can be recognised and moved by {@see self::migrate_legacy_files()}.
@@ -54,6 +58,12 @@ class file_itemid {
     /** @var int Slot of the partially correct feedback. */
     public const SLOT_PARTIAL_FEEDBACK = 8;
 
+    /** @var int Slot of the sixth answer; answers 6-8 use slots 11-13. */
+    public const SLOT_EXTRA_ANSWER_BASE = 11;
+
+    /** @var int Answers a question held before 2.0.4, the most the pre-2.0.3 item ids cover. */
+    private const LEGACY_MAX_ANSWERS = 5;
+
     /**
      * Item id of the question text.
      *
@@ -75,7 +85,10 @@ class file_itemid {
         if ($answerorder < 0 || $answerorder >= MOD_SIMPLEQUIZ2_MAX_ANSWER_NB) {
             throw new \coding_exception('Answer index out of range: ' . $answerorder);
         }
-        return self::build($questionorder, $answerorder + 1);
+        if ($answerorder < self::LEGACY_MAX_ANSWERS) {
+            return self::build($questionorder, $answerorder + 1);
+        }
+        return self::build($questionorder, self::SLOT_EXTRA_ANSWER_BASE + $answerorder - self::LEGACY_MAX_ANSWERS);
     }
 
     /**
@@ -189,7 +202,7 @@ class file_itemid {
 
             $answers = isset($question->answers) ? array_values((array) $question->answers) : [];
             foreach ($answers as $answerorder => $answer) {
-                if ($answerorder >= MOD_SIMPLEQUIZ2_MAX_ANSWER_NB) {
+                if ($answerorder >= self::LEGACY_MAX_ANSWERS) {
                     break;
                 }
                 $answer = (object) $answer;
