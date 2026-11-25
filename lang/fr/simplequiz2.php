@@ -22,6 +22,7 @@
  * @author     Céline Hernandez
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+
 $string['addquestion'] = "Ajouter une question";
 $string['api_attemptresults'] = 'Obtenir les résultats de la tentative';
 $string['api_questionresults'] = 'Obtenir les résultats de la question';

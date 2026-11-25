@@ -54,7 +54,7 @@ The plugin implements the Moodle **Privacy API** (`classes/privacy/provider.php`
 
 ## Limitations
 
-- **Question model:** Up to **25** questions and **5** answers per question (`MOD_SIMPLEQUIZ2_MAX_QUESTION_NB`, `MOD_SIMPLEQUIZ2_MAX_ANSWER_NB` in `lib.php`). Grading scale is oriented to a **100** point scale (`MOD_SIMPLEQUIZ2_GRADE_MAX`).
+- **Question model:** Up to **25** questions and **8** answers per question (`MOD_SIMPLEQUIZ2_MAX_QUESTION_NB`, `MOD_SIMPLEQUIZ2_MAX_ANSWER_NB` in `lib.php`). Grading scale is oriented to a **100** point scale (`MOD_SIMPLEQUIZ2_GRADE_MAX`).
 - **Question types:** Multiple choice only; export to Quiz creates **multichoice** questions in `mod_quiz`.
 
 ## Plugin dependencies

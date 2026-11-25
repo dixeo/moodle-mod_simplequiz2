@@ -24,7 +24,7 @@
  */
 
 define('MOD_SIMPLEQUIZ2_MAX_QUESTION_NB', 25);
-define('MOD_SIMPLEQUIZ2_MAX_ANSWER_NB', 5);
+define('MOD_SIMPLEQUIZ2_MAX_ANSWER_NB', 8);
 define('MOD_SIMPLEQUIZ2_GRADE_MAX', 100);
 
 /** Combined feedback outcome: fully correct. */

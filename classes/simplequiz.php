@@ -29,6 +29,7 @@ use coding_exception;
 use completion_info;
 use dml_exception;
 use stdClass;
+
 use function simplequiz2_grade_item_update;
 
 defined('MOODLE_INTERNAL') || die;

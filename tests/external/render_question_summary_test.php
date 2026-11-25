@@ -91,4 +91,34 @@ final class render_question_summary_test extends \advanced_testcase {
         $this->expectException(\invalid_parameter_exception::class);
         render_question_summary::execute(\context_system::instance()->id, $this->malicious_question());
     }
+
+    /**
+     * Eight answers are rendered and nine are refused.
+     */
+    public function test_answer_limit_is_eight(): void {
+        $this->resetAfterTest();
+        $this->setAdminUser();
+        $course = $this->getDataGenerator()->create_course();
+        $contextid = \context_course::instance($course->id)->id;
+        $question = [
+            'text' => '<p>Question</p>',
+            'answers' => [],
+            'correctfeedback' => '',
+            'partiallycorrectfeedback' => '',
+            'incorrectfeedback' => '',
+        ];
+        for ($i = 1; $i <= 8; $i++) {
+            $question['answers'][] = ['text' => '<p>Answer ' . $i . '</p>', 'iscorrect' => $i <= 3];
+        }
+
+        $result = external_api::clean_returnvalue(
+            render_question_summary::execute_returns(),
+            render_question_summary::execute($contextid, $question)
+        );
+        $this->assertStringContainsString('Answer 8', $result['html']);
+
+        $question['answers'][] = ['text' => '<p>Answer 9</p>', 'iscorrect' => false];
+        $this->expectException(\invalid_parameter_exception::class);
+        render_question_summary::execute($contextid, $question);
+    }
 }

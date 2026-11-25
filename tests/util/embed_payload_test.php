@@ -87,4 +87,14 @@ final class embed_payload_test extends \advanced_testcase {
             'not json' => ['nope'],
         ];
     }
+
+    /**
+     * Eight answers per question are accepted and nine are rejected.
+     */
+    public function test_answer_limit_is_eight(): void {
+        $this->assertCount(1, embed_payload::decode(self::payload(1, 8)));
+
+        $this->expectException(\invalid_parameter_exception::class);
+        embed_payload::decode(self::payload(1, 9));
+    }
 }

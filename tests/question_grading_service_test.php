@@ -92,4 +92,43 @@ final class question_grading_service_test extends \advanced_testcase {
         $text = question_grading_service::first_correct_answer_plaintext($this->sample_question());
         $this->assertSame('A', $text);
     }
+
+    /**
+     * An eight-answer question with three correct answers.
+     *
+     * @return \stdClass
+     */
+    protected function eight_answer_question(): \stdClass {
+        $answers = [];
+        for ($i = 0; $i < 8; $i++) {
+            $answers[] = (object) ['text' => 'A' . $i, 'iscorrect' => in_array($i, [1, 4, 7], true) ? 1 : 0];
+        }
+        return (object) [
+            'text' => 'Pick three',
+            'correctfeedback' => 'Yes',
+            'partiallycorrectfeedback' => 'Partly',
+            'incorrectfeedback' => 'No',
+            'answers' => $answers,
+        ];
+    }
+
+    /**
+     * Eight answers with three correct: the exact set, a partial set and a wrong set.
+     *
+     * @covers \mod_simplequiz2\question_grading_service::grade_question
+     */
+    public function test_grade_eight_answers_three_correct(): void {
+        $full = question_grading_service::grade_question($this->eight_answer_question(), '1,4,7');
+        $this->assertTrue($full['iscorrect']);
+        $this->assertFalse($full['haspartialcorrect']);
+
+        $partial = question_grading_service::grade_question($this->eight_answer_question(), '1,7,2');
+        $this->assertFalse($partial['iscorrect']);
+        $this->assertTrue($partial['haspartialcorrect']);
+        $this->assertEquals([1 => true, 2 => false, 7 => true], $partial['results']);
+
+        $wrong = question_grading_service::grade_question($this->eight_answer_question(), '0,6');
+        $this->assertFalse($wrong['iscorrect']);
+        $this->assertFalse($wrong['haspartialcorrect']);
+    }
 }
