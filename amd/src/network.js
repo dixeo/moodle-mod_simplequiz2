@@ -111,12 +111,11 @@ define([
     /**
      * Whether a failure comes from the connection rather than from the server.
      *
-     * A Moodle exception carries an errorcode. A lost connection makes the Moodle 4.x core/ajax
+     * A Moodle exception carries an errorcode. Up to Moodle 5.2, a lost connection makes core/ajax
      * reject with a string ('', 'timeout', 'abort', an HTTP status text), a parse error (proxy
      * error page) or the bare jqXHR. Any other Error, such as a TypeError thrown by handler code,
-     * is not a connection failure. Transport failures of the Moodle 5.x core/ajax are Error
-     * instances too; call(), callMany() and settle() tag them before they reach the caller (see
-     * isFetchFailure()).
+     * is not a connection failure; call(), callMany() and settle() also recognise the Errors of the
+     * Moodle 5.3 core/ajax and tag them.
      *
      * @param {*} err Rejection value
      * @returns {boolean}
@@ -141,35 +140,12 @@ define([
     };
 
     /**
-     * Whether a core/ajax rejection is a transport failure of the fetch-based core/ajax.
-     *
-     * Moodle 5.x core/ajax uses fetch(): a timeout aborts the request (AbortError or
-     * TimeoutError), a lost network rejects with a TypeError, and an HTTP error status rejects
-     * with an Error whose message starts with "HTTP <status>". Only rejections coming from
-     * core/ajax are checked here, so a TypeError thrown by handler code is still a server-side
-     * failure for isConnectionError().
-     *
-     * @param {*} err Rejection value
-     * @returns {boolean}
-     */
-    const isFetchFailure = (err) => {
-        if (!err || typeof err !== 'object' || err.errorcode) {
-            return false;
-        }
-        if (err.name === 'AbortError' || err.name === 'TimeoutError' || err instanceof TypeError) {
-            return true;
-        }
-        return /^HTTP \d{3}\b/.test(String(err.message || ''));
-    };
-
-    /**
      * The reason recorded on a connection error for a core/ajax rejection.
      *
      * @param {*} err
-     * @param {number} [timeout=TIMEOUT_NONE] Timeout of the call, in milliseconds
      * @returns {string}
      */
-    const reasonFor = (err, timeout = TIMEOUT_NONE) => {
+    const reasonFor = (err) => {
         if (err === 'timeout') {
             return 'timeout';
         }
@@ -179,16 +155,25 @@ define([
         if (err === 'abort') {
             return 'abort';
         }
-        if (err && typeof err === 'object') {
-            if (err.name === 'TimeoutError') {
-                return 'timeout';
-            }
-            if (err.name === 'AbortError') {
-                return timeout > 0 ? 'timeout' : 'abort';
-            }
+        // From Moodle 5.3, the timeout of core/ajax aborts its fetch() request.
+        if (err && err.name === 'AbortError') {
+            return 'timeout';
         }
         return 'network';
     };
+
+    /**
+     * Whether a core/ajax rejection is a connection failure.
+     *
+     * From Moodle 5.3, core/ajax runs on fetch() and rejects a lost connection with an Error that
+     * carries no errorcode: an HTTP error status such as a proxy timeout ("HTTP 524: "), a network
+     * failure (TypeError) or a timeout (AbortError). A server exception always carries an errorcode.
+     *
+     * @param {*} failure Rejection value of core/ajax
+     * @returns {boolean}
+     */
+    const isAjaxConnectionFailure = (failure) => isConnectionError(failure) ||
+        (failure instanceof Error && !failure.errorcode);
 
     /**
      * Turn a core/ajax deferred into a native promise that rejects with a tagged connection error
@@ -200,14 +185,10 @@ define([
      * only the first value is kept.
      *
      * @param {object} deferred Promise whose rejection is a core/ajax failure (jQuery or native)
-     * @param {number} [timeout=TIMEOUT_NONE] Timeout of the call, in milliseconds
      * @returns {Promise}
      */
-    const settle = (deferred, timeout = TIMEOUT_NONE) => Promise.resolve(deferred).catch((failure) => {
-        if (isConnectionError(failure) || isFetchFailure(failure)) {
-            throw connectionError(failure, reasonFor(failure, timeout));
-        }
-        throw failure;
+    const settle = (deferred) => Promise.resolve(deferred).catch((failure) => {
+        throw isAjaxConnectionFailure(failure) ? connectionError(failure, reasonFor(failure)) : failure;
     });
 
     /**
@@ -221,7 +202,7 @@ define([
      * @returns {Promise[]} Native promises, in the order of the requests
      */
     const callMany = (requests, {timeout = TIMEOUT_STATUS_MS, loginrequired = true, nosessionupdate = false} = {}) =>
-        Ajax.call(requests, true, loginrequired, nosessionupdate, timeout).map((deferred) => settle(deferred, timeout));
+        Ajax.call(requests, true, loginrequired, nosessionupdate, timeout).map(settle);
 
     /**
      * Call one web service with a timeout, so a request lost on the network does not hang.
