@@ -131,4 +131,106 @@ final class question_grading_service_test extends \advanced_testcase {
         $this->assertFalse($wrong['iscorrect']);
         $this->assertFalse($wrong['haspartialcorrect']);
     }
+
+    /**
+     * A question whose answers are all wrong.
+     *
+     * @return \stdClass
+     */
+    protected function no_correct_answer_question(): \stdClass {
+        return (object) [
+            'text' => 'Nothing is right',
+            'answers' => [
+                (object) ['text' => 'A', 'iscorrect' => 0],
+                (object) ['text' => 'B', 'iscorrect' => 0],
+            ],
+        ];
+    }
+
+    /**
+     * An index that is not one of the answers is refused, even when no correct answer could be missed.
+     *
+     * @covers \mod_simplequiz2\question_grading_service::grade_question
+     * @covers \mod_simplequiz2\question_grading_service::grade_selection
+     */
+    public function test_grade_question_refuses_unknown_index(): void {
+        $this->expectException(\invalid_parameter_exception::class);
+        $this->expectExceptionMessage('Invalid answer index');
+        question_grading_service::grade_question($this->no_correct_answer_question(), '5');
+    }
+
+    /**
+     * A question without any correct answer is never graded correct.
+     *
+     * @covers \mod_simplequiz2\question_grading_service::grade_question
+     * @covers \mod_simplequiz2\question_grading_service::grade_selection
+     */
+    public function test_grade_question_without_correct_answer_is_incorrect(): void {
+        $grading = question_grading_service::grade_question($this->no_correct_answer_question(), '0');
+        $this->assertFalse($grading['iscorrect']);
+        $this->assertFalse($grading['haspartialcorrect']);
+        $this->assertEquals([0 => false], $grading['results']);
+    }
+
+    /**
+     * A question without answers refuses any selected index.
+     *
+     * @covers \mod_simplequiz2\question_grading_service::grade_question
+     * @covers \mod_simplequiz2\question_grading_service::grade_selection
+     */
+    public function test_grade_question_without_answers_refuses_selection(): void {
+        $question = (object) ['text' => 'No answers', 'answers' => []];
+        $this->expectException(\invalid_parameter_exception::class);
+        $this->expectExceptionMessage('Invalid answer index');
+        question_grading_service::grade_question($question, '0');
+    }
+
+    /**
+     * Selections are trimmed, deduplicated and returned as integers.
+     *
+     * @covers \mod_simplequiz2\question_grading_service::parse_selection
+     */
+    public function test_parse_selection_valid(): void {
+        $this->assertSame([1, 2], question_grading_service::parse_selection('1, 2'));
+        $this->assertSame([3], question_grading_service::parse_selection('3,3'));
+        $this->assertSame([], question_grading_service::parse_selection(''));
+    }
+
+    /**
+     * Data provider of malformed selections.
+     *
+     * @return array<string, array{0: string}>
+     */
+    public static function malformed_selection_provider(): array {
+        return [
+            'letter' => ['a'],
+            'negative' => ['-1'],
+            'empty token' => ['1,,2'],
+            'decimal' => ['1.5'],
+        ];
+    }
+
+    /**
+     * Malformed selections are refused.
+     *
+     * @dataProvider malformed_selection_provider
+     * @covers \mod_simplequiz2\question_grading_service::parse_selection
+     * @param string $csv Malformed selection.
+     */
+    public function test_parse_selection_refuses_malformed(string $csv): void {
+        $this->expectException(\invalid_parameter_exception::class);
+        $this->expectExceptionMessage('Invalid answer index');
+        question_grading_service::parse_selection($csv);
+    }
+
+    /**
+     * A parsed selection of the stored correct index is graded correct.
+     *
+     * @covers \mod_simplequiz2\question_grading_service::grade_selection
+     */
+    public function test_grade_selection_correct(): void {
+        $grading = question_grading_service::grade_selection($this->sample_question(), [0]);
+        $this->assertTrue($grading['iscorrect']);
+        $this->assertEquals([0 => true], $grading['results']);
+    }
 }

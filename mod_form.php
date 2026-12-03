@@ -396,7 +396,9 @@ class mod_simplequiz2_mod_form extends moodleform_mod {
             $data['gradepass'] = MOD_SIMPLEQUIZ2_GRADE_MAX;
         }
 
-        return parent::validation($data, $files);
+        $errors = parent::validation($data, $files);
+
+        return array_merge($errors, \mod_simplequiz2\util\question_authoring::validate_form_questions($data));
     }
 
     /**

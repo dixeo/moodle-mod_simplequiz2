@@ -39,19 +39,76 @@ class question_grading_service {
      * @param object $question Normalized question object.
      * @param string $useranswerscsv Comma-separated answer indices, or empty string.
      * @return array{iscorrect: bool, results: array<int, bool>, haspartialcorrect: bool}
+     * @throws \invalid_parameter_exception When the selection is malformed or names an answer that does not exist.
      */
     public static function grade_question(object $question, string $useranswerscsv): array {
-        $question = simplequiz2_normalize_question($question);
-        $results = [];
-        $iscorrect = true;
-        $selectedids = [];
+        return self::grade_selection($question, self::parse_selection($useranswerscsv));
+    }
 
-        if ($useranswerscsv === '') {
+    /**
+     * Parse a comma-separated list of answer indices.
+     *
+     * Every token must be a non-negative integer; duplicates are removed.
+     *
+     * @param string $csv Comma-separated answer indices, or empty string.
+     * @return int[]
+     * @throws \invalid_parameter_exception When a token is not a non-negative integer.
+     */
+    public static function parse_selection(string $csv): array {
+        if (trim($csv) === '') {
+            return [];
+        }
+
+        $selected = [];
+        foreach (explode(',', $csv) as $token) {
+            $token = trim($token);
+            if (!preg_match('/^\d+$/', $token)) {
+                throw new \invalid_parameter_exception('Invalid answer index');
+            }
+            $selected[] = (int) $token;
+        }
+
+        return array_values(array_unique($selected));
+    }
+
+    /**
+     * Grade a parsed selection of stored answer indices for one question.
+     *
+     * Fails closed: an index that is not one of the question's answers is refused, and a question
+     * without any correct answer can never be graded correct.
+     *
+     * @param object $question Question object (normalized here).
+     * @param int[] $selectedids Stored answer indices chosen by the user.
+     * @return array{iscorrect: bool, results: array<int, bool>, haspartialcorrect: bool}
+     * @throws \invalid_parameter_exception When a selected index is not an answer of the question.
+     */
+    public static function grade_selection(object $question, array $selectedids): array {
+        $question = simplequiz2_normalize_question($question);
+        $answers = (array) ($question->answers ?? []);
+        $answerkeys = array_map('intval', array_keys($answers));
+        $selectedids = array_map('intval', $selectedids);
+
+        foreach ($selectedids as $selectedid) {
+            if (!in_array($selectedid, $answerkeys, true)) {
+                throw new \invalid_parameter_exception('Invalid answer index');
+            }
+        }
+
+        $results = [];
+
+        if ($selectedids === []) {
             $iscorrect = false;
         } else {
-            $selectedids = array_map('intval', explode(',', $useranswerscsv));
+            $iscorrect = false;
+            foreach ($answers as $answer) {
+                if ((int) ((object) $answer)->iscorrect === 1) {
+                    $iscorrect = true;
+                    break;
+                }
+            }
 
-            foreach ($question->answers as $answerid => $answer) {
+            foreach ($answers as $answerid => $answer) {
+                $answerid = (int) $answerid;
                 if (is_array($answer)) {
                     $answer = (object) $answer;
                 }
@@ -74,7 +131,7 @@ class question_grading_service {
         }
 
         $haspartialcorrect = false;
-        if (!$iscorrect && $useranswerscsv !== '') {
+        if (!$iscorrect && $selectedids !== []) {
             foreach ($results as $result) {
                 if ($result === true) {
                     $haspartialcorrect = true;
