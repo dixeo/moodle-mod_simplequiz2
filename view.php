@@ -56,9 +56,9 @@ if (!$decodeddata) {
     // Reuse the user's empty open attempt so page views do not add attempt rows.
     $attemptid = $simplequiz->get_or_create_open_attempt((int) $USER->id);
 
-    $converteddata = simplequiz2_rewrite_pluginfile_urls($decodeddata, $cmid);
+    $converteddata = simplequiz2_rewrite_pluginfile_urls($decodeddata, $cmid, (int) $attemptid);
 
-    echo $renderer->student_view($simplequiz, $converteddata);
+    echo $renderer->student_view($simplequiz, $converteddata, (int) $attemptid);
 
     // Send data for authentication and enrollment check.
     $jsparams = [

@@ -244,4 +244,25 @@ final class file_itemid_test extends \advanced_testcase {
         $this->expectException(\coding_exception::class);
         file_itemid::answer(0, MOD_SIMPLEQUIZ2_MAX_ANSWER_NB);
     }
+
+    /**
+     * Only the answer slots of the current scheme are answer item ids.
+     */
+    public function test_is_answer(): void {
+        foreach ([0, MOD_SIMPLEQUIZ2_MAX_QUESTION_NB - 1] as $q) {
+            $base = file_itemid::BASE + $q * file_itemid::SLOTS_PER_QUESTION;
+            foreach ([1, 2, 3, 4, 5, 11, 12, 13] as $slot) {
+                $this->assertTrue(file_itemid::is_answer($base + $slot), "slot {$slot} of question {$q}");
+            }
+            foreach ([0, 6, 7, 8, 9, 10, 14] as $slot) {
+                $this->assertFalse(file_itemid::is_answer($base + $slot), "slot {$slot} of question {$q}");
+            }
+            for ($a = 0; $a < MOD_SIMPLEQUIZ2_MAX_ANSWER_NB; $a++) {
+                $this->assertTrue(file_itemid::is_answer(file_itemid::answer($q, $a)));
+            }
+        }
+        foreach ([0, 1, 5, 11, 999] as $legacy) {
+            $this->assertFalse(file_itemid::is_answer($legacy));
+        }
+    }
 }

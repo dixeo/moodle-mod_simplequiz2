@@ -454,13 +454,15 @@ function simplequiz2_view($simplequiz, $course, $cm, $context) {
  * @param stdClass $cm Course module object.
  * @param context $context Module context.
  * @param string $filearea File area name.
- * @param array $args Remaining path args (itemid and filepath parts).
+ * @param array $args Remaining path args: itemid and file path for "data"; attempt id, question
+ *                    order, display position and file path for "answer".
  * @param bool $forcedownload Whether to force download.
  * @param array $options Send options for send_stored_file().
  * @return false|void False if file not found; otherwise sends file and exits.
  * @throws coding_exception
  */
 function simplequiz2_pluginfile($course, $cm, $context, $filearea, $args, $forcedownload, array $options = []) {
+    global $USER;
 
     if ($context->contextlevel != CONTEXT_MODULE) {
         return false;
@@ -470,14 +472,34 @@ function simplequiz2_pluginfile($course, $cm, $context, $filearea, $args, $force
     require_course_login($course, true, $cm);
     require_capability('mod/simplequiz2:view', $context);
 
-    // Question, answer and feedback files are the only area served here; intro files are served by core.
-    if ($filearea !== 'data' || count($args) < 2) {
-        return false;
-    }
+    // Question, answer and feedback files live in "data"; students reach answer files through the
+    // virtual "answer" area, keyed by attempt and display position. Intro files are served by core.
+    if ($filearea === \mod_simplequiz2\util\answer_file_target::FILEAREA) {
+        if (count($args) < 4) {
+            return false;
+        }
+        $attemptid = (int) array_shift($args);
+        $questionorder = (int) array_shift($args);
+        $displayposition = (int) array_shift($args);
+        $itemid = \mod_simplequiz2\util\answer_file_target::resolve_stored_itemid(
+            $cm,
+            (int) $USER->id,
+            $attemptid,
+            $questionorder,
+            $displayposition
+        );
+        if ($itemid === null) {
+            return false;
+        }
+    } else {
+        if ($filearea !== 'data' || count($args) < 2) {
+            return false;
+        }
 
-    $itemid = (int) array_shift($args);
-    if (!simplequiz2_can_access_data_file($cm, $context, $itemid)) {
-        return false;
+        $itemid = (int) array_shift($args);
+        if (!simplequiz2_can_access_data_file($cm, $context, $itemid)) {
+            return false;
+        }
     }
 
     $filename = array_pop($args);
@@ -499,7 +521,9 @@ function simplequiz2_pluginfile($course, $cm, $context, $filearea, $args, $force
  *
  * Feedback files are only served to users who can edit the activity or who have
  * already answered the question the feedback belongs to, so they cannot be used
- * to discover the correct answer beforehand.
+ * to discover the correct answer beforehand. Answer files are only served here to
+ * users who can edit the activity, because their item id names the stored answer
+ * position; the player links them through the "answer" area instead.
  *
  * @param stdClass|cm_info $cm Course module.
  * @param context $context Module context.
@@ -511,6 +535,9 @@ function simplequiz2_can_access_data_file($cm, context $context, int $itemid): b
 
     if ($itemid < \mod_simplequiz2\util\file_itemid::BASE) {
         return false;
+    }
+    if (\mod_simplequiz2\util\file_itemid::is_answer($itemid)) {
+        return has_capability('moodle/course:manageactivities', $context);
     }
     if (!\mod_simplequiz2\util\file_itemid::is_feedback($itemid)) {
         return true;
@@ -734,28 +761,42 @@ function simplequiz2_clean_author_html(string $html, ?\context $context = null):
  * remaining relative image source is loaded from this field's file area when
  * that file exists, and dropped when it does not.
  *
+ * With an answer file target, file URLs point at the attempt's "answer" area
+ * instead of the stored "data" item id.
+ *
  * @param string $html Stored HTML with @@PLUGINFILE@@ refs.
  * @param \context $context Module context.
  * @param int $itemid File area item id.
+ * @param \mod_simplequiz2\util\answer_file_target|null $target Student URL of an answer, or null for "data".
  * @return string
  */
-function simplequiz2_format_stored_html(string $html, \context $context, int $itemid): string {
+function simplequiz2_format_stored_html(
+    string $html,
+    \context $context,
+    int $itemid,
+    ?\mod_simplequiz2\util\answer_file_target $target = null
+): string {
     global $CFG;
     require_once("{$CFG->libdir}/filelib.php");
 
-    $rewritten = file_rewrite_pluginfile_urls(
-        $html,
-        'pluginfile.php',
-        $context->id,
-        'mod_simplequiz2',
-        'data',
-        $itemid
-    );
+    if ($target !== null) {
+        $rewritten = str_replace('@@PLUGINFILE@@/', $target->base_url($context), $html);
+    } else {
+        $rewritten = file_rewrite_pluginfile_urls(
+            $html,
+            'pluginfile.php',
+            $context->id,
+            'mod_simplequiz2',
+            'data',
+            $itemid
+        );
+    }
 
     return simplequiz2_resolve_content_images(
         simplequiz2_apply_format_text($rewritten, $context),
         $context,
-        $itemid
+        $itemid,
+        $target
     );
 }
 
@@ -788,9 +829,15 @@ function simplequiz2_apply_format_text(string $html, ?\context $context = null):
  * @param string $html Cleaned HTML.
  * @param \context|null $context Module context for the file area.
  * @param int|null $itemid File area item id.
+ * @param \mod_simplequiz2\util\answer_file_target|null $target Student URL of an answer, or null for "data".
  * @return string
  */
-function simplequiz2_resolve_content_images(string $html, ?\context $context, ?int $itemid): string {
+function simplequiz2_resolve_content_images(
+    string $html,
+    ?\context $context,
+    ?int $itemid,
+    ?\mod_simplequiz2\util\answer_file_target $target = null
+): string {
     if ($html === '' || stripos($html, '<img') === false) {
         return $html;
     }
@@ -818,7 +865,7 @@ function simplequiz2_resolve_content_images(string $html, ?\context $context, ?i
         if ($image === null) {
             continue;
         }
-        $resolved = simplequiz2_content_image_url($image->getAttribute('src'), $context, $itemid);
+        $resolved = simplequiz2_content_image_url($image->getAttribute('src'), $context, $itemid, $target);
         if ($resolved === null) {
             if ($image->parentNode !== null) {
                 $image->parentNode->removeChild($image);
@@ -841,12 +888,21 @@ function simplequiz2_resolve_content_images(string $html, ?\context $context, ?i
 /**
  * Return a loadable image URL, or null when the image should be removed.
  *
+ * The file must exist in the "data" area under $itemid; with an answer file target
+ * the returned URL points at the attempt's "answer" area.
+ *
  * @param string $src Image source from the cleaned HTML.
  * @param \context|null $context Module context for the file area.
  * @param int|null $itemid File area item id.
+ * @param \mod_simplequiz2\util\answer_file_target|null $target Student URL of an answer, or null for "data".
  * @return string|null
  */
-function simplequiz2_content_image_url(string $src, ?\context $context, ?int $itemid): ?string {
+function simplequiz2_content_image_url(
+    string $src,
+    ?\context $context,
+    ?int $itemid,
+    ?\mod_simplequiz2\util\answer_file_target $target = null
+): ?string {
     global $CFG;
 
     $src = trim($src);
@@ -880,6 +936,10 @@ function simplequiz2_content_image_url(string $src, ?\context $context, ?int $it
         )
     ) {
         return null;
+    }
+
+    if ($target !== null) {
+        return $target->file_url($context, $file['filepath'], $file['filename']);
     }
 
     $url = \moodle_url::make_pluginfile_url(
@@ -1137,11 +1197,16 @@ function simplequiz2_get_feedback_for_outcome(
 /**
  * Rewrite @@PLUGINFILE@@ to pluginfile.php/xxxx
  *
+ * With an attempt id, answer files are linked through the attempt's "answer" area by
+ * display position, so no answer URL names the stored answer position. Question text
+ * and feedback files always use the "data" area.
+ *
  * @param array $questions
  * @param int $cmid
+ * @param int|null $attemptid Attempt data row id of the player, or null for "data" URLs.
  * @return array
  */
-function simplequiz2_rewrite_pluginfile_urls($questions, int $cmid) {
+function simplequiz2_rewrite_pluginfile_urls($questions, int $cmid, ?int $attemptid = null) {
     global $CFG;
     require_once("$CFG->libdir/filelib.php");
 
@@ -1168,15 +1233,30 @@ function simplequiz2_rewrite_pluginfile_urls($questions, int $cmid) {
         );
 
         // Answers.
+        $display = [];
+        if ($attemptid !== null) {
+            $display = array_flip(
+                \mod_simplequiz2\util\answer_order::permutation($attemptid, (int) $order, count((array) $questiondata->answers))
+            );
+        }
         foreach ($questiondata->answers as $answerorder => $answerdata) {
             if (is_array($answerdata)) {
                 $answerdata = (object) $answerdata;
             }
             if (\mod_simplequiz2\util\file_itemid::has_itemid((int) $order, (int) $answerorder)) {
+                $target = null;
+                if ($attemptid !== null && isset($display[(int) $answerorder])) {
+                    $target = new \mod_simplequiz2\util\answer_file_target(
+                        $attemptid,
+                        (int) $order,
+                        $display[(int) $answerorder]
+                    );
+                }
                 $answerdata->text = simplequiz2_format_stored_html(
                     $answerdata->text,
                     $context,
-                    \mod_simplequiz2\util\file_itemid::answer((int) $order, (int) $answerorder)
+                    \mod_simplequiz2\util\file_itemid::answer((int) $order, (int) $answerorder),
+                    $target
                 );
             } else {
                 $answerdata->text = simplequiz2_clean_author_html((string) $answerdata->text, $context);

@@ -35,11 +35,13 @@ class renderer extends \plugin_renderer_base {
      *
      * @param \mod_simplequiz2\simplequiz $simplequiz Loaded activity instance.
      * @param array $questionsdata Decoded question structures for the view.
+     * @param int $attemptid Attempt data row id that keys the answer order.
      * @return bool|string
      */
-    public function student_view($simplequiz, $questionsdata) {
+    public function student_view($simplequiz, $questionsdata, int $attemptid) {
         return player_service::render_player($questionsdata, [
             'embed' => false,
+            'attemptid' => $attemptid,
         ]);
     }
 }

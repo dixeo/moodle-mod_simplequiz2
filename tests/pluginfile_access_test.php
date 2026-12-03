@@ -174,4 +174,69 @@ final class pluginfile_access_test extends \advanced_testcase {
 
         $this->assertTrue(simplequiz2_can_access_data_file($cm, $context, $feedbackitemid));
     }
+
+    /**
+     * Answer files in the "data" area are refused to students and allowed to editors.
+     *
+     * @covers ::simplequiz2_can_access_data_file
+     */
+    public function test_answer_data_files_are_editor_only(): void {
+        global $CFG;
+
+        require_once($CFG->dirroot . '/mod/simplequiz2/lib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $quiz = $this->getDataGenerator()->create_module('simplequiz2', ['course' => $course->id]);
+        $context = \context_module::instance($quiz->cmid);
+        $cm = get_coursemodule_from_id('simplequiz2', $quiz->cmid);
+        $answeritemid = \mod_simplequiz2\util\file_itemid::answer(0, 0);
+        $extraansweritemid = \mod_simplequiz2\util\file_itemid::answer(0, MOD_SIMPLEQUIZ2_MAX_ANSWER_NB - 1);
+        get_file_storage()->create_file_from_string([
+            'contextid' => $context->id,
+            'component' => 'mod_simplequiz2',
+            'filearea' => 'data',
+            'itemid' => $answeritemid,
+            'filepath' => '/',
+            'filename' => 'answer.png',
+        ], 'png');
+        $teacher = $this->getDataGenerator()->create_and_enrol($course, 'editingteacher');
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+
+        $this->setUser($teacher);
+        $this->assertTrue(simplequiz2_can_access_data_file($cm, $context, $answeritemid));
+        $this->assertTrue(simplequiz2_can_access_data_file($cm, $context, $extraansweritemid));
+
+        $this->setUser($student);
+        $this->assertFalse(simplequiz2_can_access_data_file($cm, $context, $answeritemid));
+        $this->assertFalse(simplequiz2_can_access_data_file($cm, $context, $extraansweritemid));
+        $this->assertTrue(
+            simplequiz2_can_access_data_file($cm, $context, \mod_simplequiz2\util\file_itemid::question_text(0))
+        );
+    }
+
+    /**
+     * The "answer" area needs the attempt, question, position and file name.
+     *
+     * @covers ::simplequiz2_pluginfile
+     */
+    public function test_answer_area_requires_full_path(): void {
+        global $CFG;
+
+        require_once($CFG->dirroot . '/mod/simplequiz2/lib.php');
+
+        $course = $this->getDataGenerator()->create_course();
+        $quiz = $this->getDataGenerator()->get_plugin_generator('mod_simplequiz2')->create_instance(['course' => $course->id]);
+        $context = \context_module::instance($quiz->cmid);
+        $cm = get_coursemodule_from_id('simplequiz2', $quiz->cmid);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($student);
+        $attemptid = (new \mod_simplequiz2\simplequiz((int) $quiz->cmid))->get_or_create_open_attempt((int) $student->id);
+
+        $this->assertFalse(simplequiz2_pluginfile($course, $cm, $context, 'answer', [$attemptid, 0, 'file.png'], false));
+        $this->assertFalse(simplequiz2_pluginfile($course, $cm, $context, 'answer', [$attemptid, 0, 0], false));
+
+        $other = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($other);
+        $this->assertFalse(simplequiz2_pluginfile($course, $cm, $context, 'answer', [$attemptid, 0, 0, 'file.png'], false));
+    }
 }

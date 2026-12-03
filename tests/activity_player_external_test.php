@@ -29,6 +29,7 @@ use core_external\external_api;
 use mod_simplequiz2\external\check_question;
 use mod_simplequiz2\external\get_attempt_results;
 use mod_simplequiz2\simplequiz;
+use mod_simplequiz2\util\answer_order;
 
 /**
  * External services for the activity player.
@@ -60,6 +61,19 @@ final class activity_player_external_test extends \advanced_testcase {
     }
 
     /**
+     * Display position of a stored answer in the keyed order of an attempt (two-answer fixtures).
+     *
+     * @param int $attemptid Attempt data row id.
+     * @param int $questionindex Zero-based question index.
+     * @param int $storedindex Stored answer index.
+     * @return string Display position as sent by the player.
+     */
+    private function display_position(int $attemptid, int $questionindex, int $storedindex): string {
+        $permutation = answer_order::permutation($attemptid, $questionindex, 2);
+        return (string) array_search($storedindex, $permutation, true);
+    }
+
+    /**
      * A student can grade their own question through the external service.
      *
      * @covers \mod_simplequiz2\external\check_question::execute
@@ -67,12 +81,13 @@ final class activity_player_external_test extends \advanced_testcase {
     public function test_student_can_check_question(): void {
         [$instance, , $attemptid] = $this->create_attempt_for_student();
 
-        $result = check_question::execute((int) $instance->cmid, 0, $attemptid, '0');
+        $position = $this->display_position($attemptid, 0, 0);
+        $result = check_question::execute((int) $instance->cmid, 0, $attemptid, $position);
         $result = external_api::clean_returnvalue(check_question::execute_returns(), $result);
 
         $this->assertTrue($result['iscorrect']);
         $decoded = json_decode($result['results'], true);
-        $this->assertTrue($decoded['0']);
+        $this->assertSame([$position => true], $decoded);
     }
 
     /**
@@ -92,7 +107,7 @@ final class activity_player_external_test extends \advanced_testcase {
         $this->setUser($other);
 
         $this->expectException(\moodle_exception::class);
-        check_question::execute((int) $instance->cmid, 0, $attemptid, '0');
+        check_question::execute((int) $instance->cmid, 0, $attemptid, $this->display_position($attemptid, 0, 0));
     }
 
     /**
@@ -116,7 +131,7 @@ final class activity_player_external_test extends \advanced_testcase {
      */
     public function test_student_can_read_attempt_results(): void {
         [$instance, , $attemptid] = $this->create_attempt_for_student();
-        check_question::execute((int) $instance->cmid, 0, $attemptid, '0');
+        check_question::execute((int) $instance->cmid, 0, $attemptid, $this->display_position($attemptid, 0, 0));
 
         $result = get_attempt_results::execute((int) $instance->cmid, $attemptid);
         $result = external_api::clean_returnvalue(get_attempt_results::execute_returns(), $result);
@@ -174,10 +189,10 @@ final class activity_player_external_test extends \advanced_testcase {
     public function test_question_cannot_be_answered_twice(): void {
         [$instance, , $attemptid] = $this->create_two_question_attempt();
 
-        check_question::execute((int) $instance->cmid, 0, $attemptid, '1');
+        check_question::execute((int) $instance->cmid, 0, $attemptid, $this->display_position($attemptid, 0, 1));
 
         try {
-            check_question::execute((int) $instance->cmid, 0, $attemptid, '0');
+            check_question::execute((int) $instance->cmid, 0, $attemptid, $this->display_position($attemptid, 0, 0));
             $this->fail('A second answer to the same question must be rejected');
         } catch (\moodle_exception $e) {
             $this->assertSame('error_alreadyanswered', $e->errorcode);
@@ -195,7 +210,7 @@ final class activity_player_external_test extends \advanced_testcase {
         [$instance, , $attemptid] = $this->create_two_question_attempt();
 
         try {
-            check_question::execute((int) $instance->cmid, 1, $attemptid, '0');
+            check_question::execute((int) $instance->cmid, 1, $attemptid, $this->display_position($attemptid, 1, 0));
             $this->fail('Answering the last question first must be rejected');
         } catch (\moodle_exception $e) {
             $this->assertSame('error_questionoutoforder', $e->errorcode);
@@ -213,7 +228,7 @@ final class activity_player_external_test extends \advanced_testcase {
         [$instance, , $attemptid] = $this->create_two_question_attempt();
 
         try {
-            check_question::execute((int) $instance->cmid, 99, $attemptid, '0');
+            check_question::execute((int) $instance->cmid, 99, $attemptid, $this->display_position($attemptid, 99, 0));
             $this->fail('An unknown question index must be rejected');
         } catch (\invalid_parameter_exception $e) {
             $this->assertStringContainsString('Invalid question index', $e->getMessage());
@@ -232,12 +247,12 @@ final class activity_player_external_test extends \advanced_testcase {
 
         [$instance, $student, $attemptid] = $this->create_attempt_for_student();
 
-        check_question::execute((int) $instance->cmid, 0, $attemptid, '1');
+        check_question::execute((int) $instance->cmid, 0, $attemptid, $this->display_position($attemptid, 0, 1));
         $this->assertNotEmpty($DB->get_field('simplequiz2_attempt_data', 'timefinished', ['id' => $attemptid]));
 
         for ($i = 0; $i < 3; $i++) {
             try {
-                check_question::execute((int) $instance->cmid, 0, $attemptid, '0');
+                check_question::execute((int) $instance->cmid, 0, $attemptid, $this->display_position($attemptid, 0, 0));
                 $this->fail('A finished attempt must not accept answers');
             } catch (\moodle_exception $e) {
                 $this->assertSame('error_attemptfinished', $e->errorcode);
@@ -267,10 +282,108 @@ final class activity_player_external_test extends \advanced_testcase {
         $this->assertSame($attemptid, $quiz->get_or_create_open_attempt((int) $student->id));
         $this->assertSame(1, $DB->count_records('simplequiz2_attempt_data', ['cmid' => $instance->cmid]));
 
-        check_question::execute((int) $instance->cmid, 0, $attemptid, '0');
+        check_question::execute((int) $instance->cmid, 0, $attemptid, $this->display_position($attemptid, 0, 0));
 
         $next = $quiz->get_or_create_open_attempt((int) $student->id);
         $this->assertNotSame($attemptid, $next);
         $this->assertSame(2, $DB->count_records('simplequiz2_attempt_data', ['cmid' => $instance->cmid]));
+    }
+
+    /**
+     * Create a one-question activity whose correct answer is stored first among four answers.
+     *
+     * @return array{0: \stdClass, 1: simplequiz, 2: \stdClass}
+     */
+    private function create_four_answer_activity(): array {
+        $answers = [];
+        for ($i = 0; $i < 4; $i++) {
+            $answers[] = (object) ['text' => "<p>Answer {$i}</p>", 'iscorrect' => $i === 0 ? 1 : 0];
+        }
+        $question = (object) [
+            'text' => '<p>Question</p>',
+            'correctfeedback' => '',
+            'partiallycorrectfeedback' => '',
+            'incorrectfeedback' => '',
+            'answers' => $answers,
+        ];
+        $course = $this->getDataGenerator()->create_course();
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_simplequiz2');
+        $instance = $generator->create_instance([
+            'course' => $course->id,
+            'questions' => json_encode([$question]),
+        ]);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($student);
+
+        return [$instance, new simplequiz((int) $instance->cmid), $student];
+    }
+
+    /**
+     * Open attempts until one shows the first stored answer away from display position 0.
+     *
+     * @param simplequiz $quiz Activity.
+     * @param \stdClass $student Student.
+     * @return int Attempt data row id.
+     */
+    private function attempt_with_moved_first_answer(simplequiz $quiz, \stdClass $student): int {
+        for ($try = 0; $try < 50; $try++) {
+            $attemptid = (int) $quiz->create_attempt((int) $student->id);
+            if (answer_order::permutation($attemptid, 0, 4)[0] !== 0) {
+                return $attemptid;
+            }
+        }
+        $this->fail('No attempt moved the first stored answer');
+    }
+
+    /**
+     * The service grades the display position and returns results keyed by it.
+     *
+     * @covers \mod_simplequiz2\external\check_question::execute
+     */
+    public function test_check_question_grades_display_position(): void {
+        [$instance, $quiz, $student] = $this->create_four_answer_activity();
+        $attemptid = $this->attempt_with_moved_first_answer($quiz, $student);
+        $position = (string) array_search(0, answer_order::permutation($attemptid, 0, 4), true);
+        $this->assertNotSame('0', $position);
+
+        $result = check_question::execute((int) $instance->cmid, 0, $attemptid, $position);
+        $result = external_api::clean_returnvalue(check_question::execute_returns(), $result);
+
+        $this->assertTrue($result['iscorrect']);
+        $this->assertSame([$position => true], json_decode($result['results'], true));
+    }
+
+    /**
+     * Sending the stored index of the correct answer is graded by what that position shows.
+     *
+     * @covers \mod_simplequiz2\external\check_question::execute
+     */
+    public function test_check_question_stored_index_is_read_as_display_position(): void {
+        [$instance, $quiz, $student] = $this->create_four_answer_activity();
+        $attemptid = $this->attempt_with_moved_first_answer($quiz, $student);
+
+        $result = check_question::execute((int) $instance->cmid, 0, $attemptid, '0');
+        $result = external_api::clean_returnvalue(check_question::execute_returns(), $result);
+
+        $this->assertFalse($result['iscorrect']);
+        $this->assertSame(['0' => false], json_decode($result['results'], true));
+    }
+
+    /**
+     * A display position the question does not show is refused and nothing is stored.
+     *
+     * @covers \mod_simplequiz2\external\check_question::execute
+     */
+    public function test_check_question_refuses_unknown_position(): void {
+        [$instance, , $attemptid] = $this->create_two_question_attempt();
+
+        try {
+            check_question::execute((int) $instance->cmid, 0, $attemptid, '2');
+            $this->fail('A position outside the question must be rejected');
+        } catch (\invalid_parameter_exception $e) {
+            $this->assertStringContainsString('Invalid answer index', $e->getMessage());
+        }
+
+        $this->assertSame([], $this->stored_answers($attemptid));
     }
 }

@@ -153,5 +153,16 @@ function xmldb_simplequiz2_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026110201, 'mod', 'simplequiz2');
     }
 
+    if ($oldversion < 2026120300) {
+        // Create the site secret that keys the answer order of the activity player.
+        // Open attempts are not closed or rewritten: a page rendered before the upgrade needs a reload,
+        // and at worst one question of an open attempt is graded with the new mapping.
+        if ((string) get_config('mod_simplequiz2', 'shufflesecret') === '') {
+            set_config('shufflesecret', random_string(32), 'mod_simplequiz2');
+        }
+
+        upgrade_plugin_savepoint(true, 2026120300, 'mod', 'simplequiz2');
+    }
+
     return true;
 }

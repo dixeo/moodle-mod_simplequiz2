@@ -30,6 +30,7 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use mod_simplequiz2\question_grading_service;
 use mod_simplequiz2\simplequiz;
+use mod_simplequiz2\util\answer_order;
 
 defined('MOODLE_INTERNAL') || die();
 
@@ -52,7 +53,12 @@ class check_question extends external_api {
             'coursemoduleid' => new external_value(PARAM_INT, 'Course module id'),
             'questionid' => new external_value(PARAM_INT, 'Zero-based question index'),
             'attemptid' => new external_value(PARAM_INT, 'Attempt data row id'),
-            'answers' => new external_value(PARAM_TEXT, 'Comma-separated selected answer indices', VALUE_DEFAULT, ''),
+            'answers' => new external_value(
+                PARAM_TEXT,
+                'Comma-separated display positions of the selected answers',
+                VALUE_DEFAULT,
+                ''
+            ),
         ]);
     }
 
@@ -62,8 +68,8 @@ class check_question extends external_api {
      * @param int $coursemoduleid Course module id
      * @param int $questionid Zero-based question index
      * @param int $attemptid Attempt data row id
-     * @param string $answers Comma-separated selected answer indices
-     * @return array Correctness, per-answer results, and feedback HTML
+     * @param string $answers Comma-separated display positions of the selected answers
+     * @return array Correctness, per-answer results keyed by display position, and feedback HTML
      */
     public static function execute(
         int $coursemoduleid,
@@ -86,7 +92,14 @@ class check_question extends external_api {
         }
         $question = simplequiz2_normalize_question((object) $questiondata[$params['questionid']]);
 
-        $grading = question_grading_service::grade_question($question, $params['answers']);
+        // The player shows answers in the keyed order of this attempt; grade by stored index.
+        $permutation = answer_order::permutation(
+            (int) $params['attemptid'],
+            (int) $params['questionid'],
+            count((array) $question->answers)
+        );
+        $selected = answer_order::to_stored($permutation, question_grading_service::parse_selection($params['answers']));
+        $grading = question_grading_service::grade_selection($question, $selected);
 
         // Throws when the question was already answered, is out of order, or the attempt is finished,
         // so per-answer results are only returned for the first submission of a question.
@@ -105,7 +118,7 @@ class check_question extends external_api {
 
         return [
             'iscorrect' => $grading['iscorrect'],
-            'results' => json_encode((object) $grading['results']),
+            'results' => json_encode((object) answer_order::results_to_display($permutation, $grading['results'])),
             'feedback' => $feedback,
         ];
     }
@@ -118,7 +131,7 @@ class check_question extends external_api {
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'iscorrect' => new external_value(PARAM_BOOL, 'Whether the answer is fully correct'),
-            'results' => new external_value(PARAM_RAW, 'JSON map of selected answer index to correctness'),
+            'results' => new external_value(PARAM_RAW, 'JSON map of selected answer display position to correctness'),
             'feedback' => new external_value(PARAM_RAW, 'Formatted feedback HTML'),
         ]);
     }

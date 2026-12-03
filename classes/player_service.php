@@ -34,13 +34,19 @@ require_once($CFG->dirroot . '/mod/simplequiz2/lib.php');
  */
 class player_service {
     /**
-     * Prepare question objects for Mustache (shuffle answers, set order flags).
+     * Prepare question objects for Mustache (order answers, set order flags).
      * Strips iscorrect from answer objects so it is not exposed in HTML.
      *
+     * With an attempt id (activity mode), answers follow the keyed order of
+     * {@see \mod_simplequiz2\util\answer_order} and each answer's order is its display
+     * position, which the grading web service maps back to the stored index.
+     * Without one (embed mode), answers are shuffled and keep their stored index.
+     *
      * @param array $questionsdata Decoded question structures.
+     * @param int|null $attemptid Attempt data row id in activity mode, null in embed mode.
      * @return array Template-ready question list.
      */
-    public static function prepare_questions_for_display(array $questionsdata): array {
+    public static function prepare_questions_for_display(array $questionsdata, ?int $attemptid = null): array {
         $data = [];
         $count = count($questionsdata);
 
@@ -71,7 +77,18 @@ class player_service {
                 $answers[] = $displayanswer;
             }
 
-            shuffle($answers);
+            if ($attemptid === null) {
+                shuffle($answers);
+            } else {
+                $permutation = util\answer_order::permutation($attemptid, (int) $order, count($answers));
+                $ordered = [];
+                foreach ($permutation as $displayposition => $storedindex) {
+                    $displayanswer = $answers[$storedindex];
+                    $displayanswer->order = $displayposition;
+                    $ordered[] = $displayanswer;
+                }
+                $answers = $ordered;
+            }
             $displayquestion->answers = $answers;
             $data[] = $displayquestion;
         }
@@ -83,7 +100,7 @@ class player_service {
      * Render the quiz player HTML.
      *
      * @param array $questionsdata Raw decoded questions (may include iscorrect).
-     * @param array $options embed, show_cancel, title
+     * @param array $options embed, show_cancel, title, attemptid (activity mode only)
      * @return string Rendered HTML.
      */
     public static function render_player(array $questionsdata, array $options = []): string {
@@ -94,7 +111,8 @@ class player_service {
         $title = $options['title'] ?? '';
 
         $renderer = $PAGE->get_renderer('mod_simplequiz2');
-        $prepared = self::prepare_questions_for_display($questionsdata);
+        $attemptid = (!$embed && isset($options['attemptid'])) ? (int) $options['attemptid'] : null;
+        $prepared = self::prepare_questions_for_display($questionsdata, $attemptid);
 
         $playerhtml = $renderer->render_from_template('mod_simplequiz2/simplequiz_container', [
             'questions' => $prepared,

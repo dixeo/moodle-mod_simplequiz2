@@ -498,6 +498,68 @@ final class lib_test extends \advanced_testcase {
     }
 
     /**
+     * With an attempt id, the player links every answer file through the attempt's "answer" area.
+     *
+     * @covers ::simplequiz2_rewrite_pluginfile_urls
+     * @covers ::simplequiz2_format_stored_html
+     * @covers ::simplequiz2_content_image_url
+     */
+    public function test_answer_files_use_the_answer_area_for_an_attempt(): void {
+        $course = $this->getDataGenerator()->create_course();
+        $generator = $this->getDataGenerator()->get_plugin_generator('mod_simplequiz2');
+        $quiz = $generator->create_instance(['course' => $course->id]);
+        $cm = get_coursemodule_from_instance('simplequiz2', $quiz->id, $course->id, false, MUST_EXIST);
+        $context = \context_module::instance($cm->id);
+        $student = $this->getDataGenerator()->create_and_enrol($course, 'student');
+        $this->setUser($student);
+        $attemptid = (new \mod_simplequiz2\simplequiz((int) $cm->id))->get_or_create_open_attempt((int) $student->id);
+
+        $fs = get_file_storage();
+        $answers = [];
+        for ($i = 0; $i < 4; $i++) {
+            $fs->create_file_from_string([
+                'contextid' => $context->id,
+                'component' => 'mod_simplequiz2',
+                'filearea' => 'data',
+                'itemid' => \mod_simplequiz2\util\file_itemid::answer(0, $i),
+                'filepath' => '/',
+                'filename' => "pic{$i}.png",
+            ], "picture {$i}");
+            // The last answer uses a relative source, resolved against the stored field.
+            $src = $i === 3 ? 'pic3.png' : "@@PLUGINFILE@@/pic{$i}.png";
+            $answers[] = (object) ['text' => "<img src=\"{$src}\" alt=\"Answer {$i}\">", 'iscorrect' => $i === 0 ? 1 : 0];
+        }
+
+        $questions = simplequiz2_rewrite_pluginfile_urls([
+            (object) [
+                'text' => '<p>Pick</p><img src="@@PLUGINFILE@@/diagram.png" alt="diagram">',
+                'answers' => $answers,
+                'correctfeedback' => '',
+                'partiallycorrectfeedback' => '',
+                'incorrectfeedback' => '',
+            ],
+        ], (int) $cm->id, $attemptid);
+
+        $display = array_flip(\mod_simplequiz2\util\answer_order::permutation($attemptid, 0, 4));
+        foreach ($questions[0]->answers as $stored => $answer) {
+            $this->assertStringContainsString(
+                "/mod_simplequiz2/answer/{$attemptid}/0/{$display[$stored]}/pic{$stored}.png",
+                $answer->text
+            );
+            for ($i = 0; $i < 4; $i++) {
+                $this->assertStringNotContainsString(
+                    '/mod_simplequiz2/data/' . \mod_simplequiz2\util\file_itemid::answer(0, $i) . '/',
+                    $answer->text
+                );
+            }
+        }
+        $this->assertStringContainsString(
+            '/mod_simplequiz2/data/' . \mod_simplequiz2\util\file_itemid::question_text(0) . '/diagram.png',
+            $questions[0]->text
+        );
+    }
+
+    /**
      * Deferred editors keep the site element list and drop script.
      *
      * @covers ::simplequiz2_editor_extended_valid_elements

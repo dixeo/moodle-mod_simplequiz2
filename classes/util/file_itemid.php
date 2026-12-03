@@ -138,6 +138,24 @@ class file_itemid {
     }
 
     /**
+     * Whether an item id belongs to an answer field.
+     *
+     * @param int $itemid Item id.
+     * @return bool
+     */
+    public static function is_answer(int $itemid): bool {
+        if ($itemid < self::BASE) {
+            return false;
+        }
+        $slot = ($itemid - self::BASE) % self::SLOTS_PER_QUESTION;
+        if ($slot >= 1 && $slot <= self::LEGACY_MAX_ANSWERS) {
+            return true;
+        }
+        $lastextraslot = self::SLOT_EXTRA_ANSWER_BASE + MOD_SIMPLEQUIZ2_MAX_ANSWER_NB - self::LEGACY_MAX_ANSWERS - 1;
+        return $slot >= self::SLOT_EXTRA_ANSWER_BASE && $slot <= $lastextraslot;
+    }
+
+    /**
      * Zero-based question index an item id belongs to.
      *
      * @param int $itemid Item id.
