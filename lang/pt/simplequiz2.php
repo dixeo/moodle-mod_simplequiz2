@@ -68,6 +68,7 @@ $string['error_mustbelogged'] = 'Não autorizado: tem de ter sessão iniciada ({
 $string['error_paramrequired'] = 'Pedido inválido: {$a} é obrigatório, mas não existe.';
 $string['error_paramtype'] = 'Pedido inválido: {$a} tem um tipo inesperado.';
 $string['error_questionoutoforder'] = 'As perguntas devem ser respondidas por ordem.';
+$string['error_unexpected'] = 'Algo correu mal. Tente novamente ou contacte o administrador.';
 $string['eventquizconversioncompleted'] = 'QCM convertido em atividade Teste';
 $string['formanswertitle'] = 'Resposta {$a}';
 $string['formquestiontitle'] = 'Pergunta {$a}';

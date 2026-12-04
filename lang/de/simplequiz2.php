@@ -68,6 +68,7 @@ $string['error_mustbelogged'] = 'Nicht autorisiert: Sie müssen angemeldet sein 
 $string['error_paramrequired'] = 'Ungültige Anfrage: {$a} ist erforderlich, ist aber nicht vorhanden.';
 $string['error_paramtype'] = 'Ungültige Anfrage: {$a} hat einen unerwarteten Typ.';
 $string['error_questionoutoforder'] = 'Die Fragen müssen der Reihe nach beantwortet werden.';
+$string['error_unexpected'] = 'Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut oder kontaktieren Sie Ihren Administrator.';
 $string['eventquizconversioncompleted'] = 'MCQ in Test-Aktivität umgewandelt';
 $string['formanswertitle'] = 'Antwort {$a}';
 $string['formquestiontitle'] = 'Frage {$a}';

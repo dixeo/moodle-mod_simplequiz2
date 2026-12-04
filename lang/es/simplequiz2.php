@@ -69,6 +69,7 @@ $string['error_mustbelogged'] = 'No autorizado: debe haber iniciado sesión ({$a
 $string['error_paramrequired'] = 'Solicitud incorrecta: {$a} es obligatorio pero no existe.';
 $string['error_paramtype'] = 'Solicitud incorrecta: {$a} tiene un tipo inesperado.';
 $string['error_questionoutoforder'] = 'Las preguntas deben responderse en orden.';
+$string['error_unexpected'] = 'Algo salió mal. Inténtelo de nuevo o contacte con el administrador.';
 $string['eventquizconversioncompleted'] = 'MCQ convertido en actividad de cuestionario';
 $string['formanswertitle'] = 'Respuesta {$a}';
 $string['formquestiontitle'] = 'Pregunta {$a}';

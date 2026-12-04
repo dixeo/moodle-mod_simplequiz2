@@ -69,6 +69,7 @@ $string['error_mustbelogged'] = 'Unauthorized: you must be logged in ({$a}).';
 $string['error_paramrequired'] = 'Bad request: {$a} is required but does not exist.';
 $string['error_paramtype'] = 'Bad request: {$a} has an unexpected type.';
 $string['error_questionoutoforder'] = 'Questions must be answered in order.';
+$string['error_unexpected'] = 'Something went wrong. Please try again or contact your administrator.';
 $string['eventquizconversioncompleted'] = 'MCQ converted to Quiz activity';
 $string['formanswertitle'] = 'Answer {$a}';
 $string['formquestiontitle'] = 'Question {$a}';

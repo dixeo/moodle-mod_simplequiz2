@@ -21,6 +21,10 @@
  * Only idempotent reads and polls may be repeated through retryRead(), a retry window or a
  * single-flight loop. Calls that charge credits or create records are sent once.
  *
+ * Failures reported through forComponent().exception() open the core alert dialog, never the core
+ * exception dialog. At most one such alert is open on a page at a time, shared by every copy of this
+ * module through an attribute on the document element; further failures go to the console only.
+ *
  * @module     mod_simplequiz2/network
  * @copyright  2026 Dixeo
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -31,7 +35,9 @@ define([
     'core/str',
     'core/notification',
     'core/prefetch',
-], function(Ajax, Str, Notification, Prefetch) {
+    'core/modal_events',
+    'core/pending',
+], function(Ajax, Str, Notification, Prefetch, ModalEvents, Pending) {
 
     const getString = Str.get_string;
 
@@ -59,8 +65,11 @@ define([
     /** Delay before retry n of a read is READ_RETRY_DELAY_MS * n. */
     const READ_RETRY_DELAY_MS = 2000;
 
+    /** How long an error alert may take to open before its page-wide lock is released. */
+    const ERROR_ALERT_TIMEOUT_MS = 10000;
+
     // Strings and templates needed to report a failure are loaded while the connection works.
-    Prefetch.prefetchStrings('core', ['ok']);
+    Prefetch.prefetchStrings('core', ['ok', 'error', 'details']);
     Prefetch.prefetchTemplates(['core/local/modal/alert']);
     require(['core/local/modal/alert'], function() {
         return null;
@@ -415,16 +424,69 @@ define([
     };
 
     /**
+     * An error whose message is meant for the user: a server message or a translated string.
+     * An empty message gives an ordinary error, shown with the generic message.
+     *
+     * @param {string} message
+     * @returns {Error} with .userfacing === true when message is a non-empty string
+     */
+    const userError = (message) => {
+        const hasMessage = typeof message === 'string' && message !== '';
+        const error = new Error(hasMessage ? message : '');
+        if (hasMessage) {
+            error.userfacing = true;
+        }
+        return error;
+    };
+
+    /**
+     * @param {*} value
+     * @returns {boolean} Whether the value is a non-empty string
+     */
+    const isText = (value) => typeof value === 'string' && value !== '';
+
+    /** Attribute of the document element that marks an open error alert; shared by all copies. */
+    const ERROR_ALERT_FLAG = 'dixeoErrorAlert';
+
+    /**
+     * Body of an error alert: the escaped message and, with developer debugging, a closed details
+     * section holding the escaped error code and debug info. Escaped values go only into element
+     * text. Backtraces, stacks, file names and line numbers are never put in the page.
+     *
+     * @param {string} text Message shown to the user
+     * @param {*} err The failure
+     * @param {boolean} debug Whether Moodle developer debugging is on
+     * @param {string} summary Label of the details section
+     * @returns {string} HTML
+     */
+    const errorAlertBody = (text, err, debug, summary) => {
+        let body = escapeHtml(text);
+        const code = isText(err.errorcode) ? err.errorcode : '';
+        const debuginfo = isText(err.debuginfo) ? err.debuginfo : '';
+        if (debug && (code || debuginfo)) {
+            body += '<details class="mt-3 small" data-region="dixeo-error-details"><summary>' +
+                escapeHtml(summary) + '</summary>' +
+                (code ? '<p class="mb-1"><code>' + escapeHtml(code) + '</code></p>' : '') +
+                (debuginfo ? '<p class="mb-0 text-break">' + escapeHtml(debuginfo) + '</p>' : '') +
+                '</details>';
+        }
+        return body;
+    };
+
+    /**
      * Messages and alerts bound to one component.
      *
      * @param {object} options
      * @param {string} options.component Frankenstyle component of the strings
      * @param {string} [options.connectionKey='error_connection'] String shown for a lost connection
+     * @param {string} [options.unexpectedKey='error_unexpected'] String shown for a failure whose
+     *     message is not meant for the user
      * @param {string[]} [options.keys] Further strings to load while the connection works
      * @returns {object}
      */
-    const forComponent = ({component, connectionKey = 'error_connection', keys = []}) => {
-        Prefetch.prefetchStrings(component, [connectionKey, ...keys]);
+    const forComponent = ({component, connectionKey = 'error_connection', unexpectedKey = 'error_unexpected',
+            keys = []}) => {
+        Prefetch.prefetchStrings(component, [connectionKey, unexpectedKey, ...keys]);
 
         const message = (key, a) => getString(key, component, a);
 
@@ -447,11 +509,97 @@ define([
                 }
                 return alertString(fallbackKey || connectionKey);
             },
-            exception(err) {
-                if (isConnectionError(err)) {
+            /**
+             * Show a failure to the user in the core alert dialog. Never rejects; safe as a bare
+             * callback, so it does not use this.
+             *
+             * The message is shown when the failure is a server error or a userError(); anything
+             * else shows the generic string of the component. The whole failure is logged to the
+             * console. While an alert opened here is showing on the page, further failures are
+             * only logged.
+             *
+             * @param {*} failure
+             * @returns {Promise<Modal|null>} The alert, or null when no alert was opened
+             */
+            exception(failure) {
+                window.console.error(failure);
+                if (isConnectionError(failure)) {
                     return notifyConnection();
                 }
-                return Notification.exception(err);
+                const debug = !!(window.M && window.M.cfg && window.M.cfg.developerdebug);
+                const root = document.documentElement;
+                if (root.dataset[ERROR_ALERT_FLAG] === 'open') {
+                    return Promise.resolve(null);
+                }
+                root.dataset[ERROR_ALERT_FLAG] = 'open';
+                const pending = new Pending('dixeo/network:exception');
+
+                // An attempt releases the page-wide flag at most once. An abandoned attempt has
+                // already released it, so its late events must not touch a newer attempt's flag.
+                let released = false;
+                let abandoned = false;
+                let done = false;
+                const release = () => {
+                    if (!released) {
+                        released = true;
+                        delete root.dataset[ERROR_ALERT_FLAG];
+                    }
+                };
+                const clear = () => {
+                    if (!abandoned) {
+                        release();
+                    }
+                };
+                const finish = () => {
+                    if (!done) {
+                        done = true;
+                        pending.resolve();
+                    }
+                };
+                const watchdog = setTimeout(() => {
+                    release();
+                    abandoned = true;
+                    finish();
+                }, ERROR_ALERT_TIMEOUT_MS);
+
+                const showMessage = isText(failure.message) && (failure.userfacing === true || isText(failure.errorcode));
+                const requests = [
+                    {key: 'error', component: 'core'},
+                    {key: 'ok', component: 'core'},
+                    {key: 'details', component: 'core'},
+                ];
+                if (!showMessage) {
+                    requests.push({key: unexpectedKey, component: component});
+                }
+
+                return Promise.resolve().then(() => Str.get_strings(requests)).then((strings) => {
+                    if (abandoned) {
+                        return null;
+                    }
+                    const text = showMessage ? failure.message : strings[3];
+                    return Notification.alert(strings[0], errorAlertBody(text, failure, debug, strings[2]), strings[1]);
+                }).then((modal) => {
+                    if (abandoned) {
+                        if (modal) {
+                            modal.destroy();
+                        }
+                        return null;
+                    }
+                    if (!modal) {
+                        clear();
+                        return null;
+                    }
+                    clearTimeout(watchdog);
+                    modal.getRoot().on(ModalEvents.hidden, clear).on(ModalEvents.destroyed, clear);
+                    return modal;
+                }).catch(() => {
+                    clear();
+                    return null;
+                }).then((modal) => {
+                    clearTimeout(watchdog);
+                    finish();
+                    return modal;
+                });
             },
             handle(err, onServerError) {
                 if (isConnectionError(err)) {
@@ -481,6 +629,7 @@ define([
         createRetryWindow: createRetryWindow,
         createStallWatch: createStallWatch,
         singleFlight: singleFlight,
+        userError: userError,
         forComponent: forComponent,
     };
 });

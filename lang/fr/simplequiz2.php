@@ -69,6 +69,7 @@ $string['error_mustbelogged'] = 'Non autorisé : vous devez être connecté ({$a
 $string['error_paramrequired'] = 'Requête incorrecte : {$a} est requis mais n\'existe pas.';
 $string['error_paramtype'] = 'Requête incorrecte : {$a} a un type inattendu.';
 $string['error_questionoutoforder'] = 'Les questions doivent être traitées dans l\'ordre.';
+$string['error_unexpected'] = 'Une erreur s\'est produite. Veuillez réessayer ou contacter votre administrateur.';
 $string['eventquizconversioncompleted'] = 'QCM converti en activité Test';
 $string['formanswertitle'] = 'Réponse {$a}';
 $string['formquestiontitle'] = 'Question {$a}';

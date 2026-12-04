@@ -25,7 +25,7 @@
 
 defined('MOODLE_INTERNAL') || die();
 
-$plugin->version   = 2026120300;
+$plugin->version   = 2026120301;
 $plugin->requires  = 2023100900;        // Moodle 4.3 (Build: 20231009) minimum.
 $plugin->supported = [403, 503];
 $plugin->component = 'mod_simplequiz2';

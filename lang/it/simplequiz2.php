@@ -69,6 +69,7 @@ $string['error_mustbelogged'] = 'Non autorizzato: è necessario aver effettuato 
 $string['error_paramrequired'] = 'Richiesta non valida: {$a} è obbligatorio ma non esiste.';
 $string['error_paramtype'] = 'Richiesta non valida: {$a} ha un tipo imprevisto.';
 $string['error_questionoutoforder'] = 'Le domande devono essere risposte in ordine.';
+$string['error_unexpected'] = 'Qualcosa è andato storto. Riprova o contatta l\'amministratore.';
 $string['eventquizconversioncompleted'] = 'MCQ convertito in attività Quiz';
 $string['formanswertitle'] = 'Risposta {$a}';
 $string['formquestiontitle'] = 'Domanda {$a}';

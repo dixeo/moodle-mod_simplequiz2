@@ -17,7 +17,8 @@
 /**
  * Behat test page that runs the browser checks of the network module.
  *
- * Prints one "PASS <name>" or "FAIL <name>: <detail>" line per check, then "DONE".
+ * Prints one "PASS <name>" or "FAIL <name>: <detail>" line per check, then "DONE". The buttons
+ * below the results show a server error and a client error through the alert dialog.
  *
  * @package    mod_simplequiz2
  * @copyright  2026 Dixeo
@@ -39,11 +40,17 @@ $config = [
     'component' => $component,
     'missingmethod' => $component . '_does_not_exist',
     'connectiontext' => get_string('error_connection', $component),
+    'unexpectedtext' => get_string('error_unexpected', $component),
+    'nopermissionstext' => get_string('nopermissions', 'error', 'Generate new modules using AI (page, label, quiz, glossary)'),
+    'errortitle' => get_string('error'),
 ];
 
 $PAGE->requires->js_amd_inline('var networkChecksConfig = ' . json_encode($config) . ';' . <<<'JS'
-require([networkChecksConfig.module, 'core/ajax', 'core/fragment', 'jquery'], function(Network, Ajax, Fragment, $) {
+require([networkChecksConfig.module, 'core/ajax', 'core/fragment', 'jquery', 'core/notification',
+        'core/pending'], function(Network, Ajax, Fragment, $, Notification, Pending) {
     var config = networkChecksConfig;
+    // Behat waits for the whole run, including the pauses between alerts.
+    var running = new Pending('local_dixeo/network_testpage');
     var output = document.getElementById('network-results');
     var write = function(line) {
         output.textContent += line + '\n';
@@ -70,6 +77,90 @@ require([networkChecksConfig.module, 'core/ajax', 'core/fragment', 'jquery'], fu
 
     var connectionFailure = Network.connectionError('', 'network');
     var serverFailure = {errorcode: 'x', message: 'm'};
+
+    // The core exception dialog must never open; console.error() must receive every failure.
+    var originalException = Notification.exception;
+    var exceptionCalls = 0;
+    Notification.exception = function() {
+        exceptionCalls++;
+    };
+    var originalConsoleError = window.console.error;
+    var logged = [];
+    window.console.error = function(err) {
+        logged.push(err);
+    };
+    var wasLogged = function(err) {
+        return logged.indexOf(err) !== -1;
+    };
+
+    var alerts = Network.forComponent({component: config.component});
+    var permissionFailure = function() {
+        return {
+            errorcode: 'nopermissions',
+            message: config.nopermissionstext,
+            debuginfo: 'dbg-info',
+            backtrace: '* line 1 of /x.php: call',
+        };
+    };
+    var payload = '<img src=x onerror="window.dixeoXss=1">';
+    var alertFlag = function() {
+        return document.documentElement.getAttribute('data-dixeo-error-alert');
+    };
+    var withDebug = function(value, run) {
+        var saved = M.cfg.developerdebug;
+        M.cfg.developerdebug = value;
+        return run().then(function(result) {
+            M.cfg.developerdebug = saved;
+            return result;
+        }, function(err) {
+            M.cfg.developerdebug = saved;
+            throw err;
+        });
+    };
+    // Show a failure through exception(), hand the open alert to inspect(), then destroy it.
+    var showAlert = function(problems, label, failure, inspect) {
+        return alerts.exception(failure).then(function(modal) {
+            if (!modal || !modal.getRoot) {
+                problems.push(label + ': no alert');
+                return null;
+            }
+            // Leave time for the title to be set and for an injected image to fire its onerror handler.
+            return sleep(200).then(function() {
+                var title = modal.getRoot()[0].querySelector('.modal-title');
+                inspect({
+                    title: title ? title.textContent.trim() : '',
+                    body: modal.getBody()[0],
+                });
+            }).then(function() {
+                modal.destroy();
+            }, function(err) {
+                modal.destroy();
+                throw err;
+            });
+        });
+    };
+    // The message of an alert, without the details section shown with developer debugging.
+    var bodyText = function(view) {
+        var copy = view.body.cloneNode(true);
+        var details = copy.querySelector('[data-region="dixeo-error-details"]');
+        if (details) {
+            details.remove();
+        }
+        return copy.textContent.trim();
+    };
+    // Whether an element contains markup from a payload: an element or an onerror attribute.
+    var injected = function(element, tags) {
+        if (tags.some(function(tag) {
+            return !!element.querySelector(tag);
+        })) {
+            return true;
+        }
+        return Array.prototype.some.call(element.querySelectorAll('*'), function(node) {
+            return Array.prototype.some.call(node.attributes, function(attribute) {
+                return attribute.name.indexOf('onerror') !== -1 || attribute.value.indexOf('onerror') !== -1;
+            });
+        });
+    };
 
     var checks = [
         // (a) A server error passes through unchanged.
@@ -307,6 +398,199 @@ require([networkChecksConfig.module, 'core/ajax', 'core/fragment', 'jquery'], fu
                 throw err;
             });
         },
+        // (m) A server error opens the core alert dialog with the escaped message and no debug data.
+        function() {
+            var problems = [];
+            var failure = permissionFailure();
+            exceptionCalls = 0;
+            return withDebug(false, function() {
+                return showAlert(problems, 'nopermissions', failure, function(view) {
+                    var text = view.body.textContent;
+                    if (view.title !== config.errortitle) {
+                        problems.push('title ' + view.title);
+                    }
+                    if (text.indexOf(config.nopermissionstext) === -1) {
+                        problems.push('message missing: ' + text);
+                    }
+                    ['nopermissions', 'dbg-info', 'line 1 of'].forEach(function(hidden) {
+                        if (text.indexOf(hidden) !== -1) {
+                            problems.push('shows ' + hidden);
+                        }
+                    });
+                    if (view.body.querySelector('[data-region="dixeo-error-details"]')) {
+                        problems.push('details shown');
+                    }
+                }).then(function() {
+                    return showAlert(problems, 'bold', {errorcode: 'x', message: '<b>x</b>'}, function(view) {
+                        if (view.body.querySelector('b') || view.body.textContent.indexOf('<b>x</b>') === -1) {
+                            problems.push('bold markup ' + view.body.innerHTML);
+                        }
+                    });
+                }).then(function() {
+                    return showAlert(problems, 'image', {errorcode: 'x', message: payload}, function(view) {
+                        if (view.body.querySelector('img') || view.body.textContent.indexOf('<img') === -1) {
+                            problems.push('image markup ' + view.body.innerHTML);
+                        }
+                        if (window.dixeoXss !== undefined) {
+                            problems.push('payload ran');
+                        }
+                    });
+                });
+            }).then(function() {
+                if (exceptionCalls !== 0) {
+                    problems.push('core exception dialog opened ' + exceptionCalls + ' times');
+                }
+                if (!wasLogged(failure)) {
+                    problems.push('not logged');
+                }
+                check('m', problems.length === 0, problems.join('; '));
+            });
+        },
+        // (n) A client-side error shows the generic message.
+        function() {
+            var problems = [];
+            var failures = [
+                new TypeError('x is undefined'),
+                new Error('Editor UI initialisation failed: missing DOM elements.'),
+            ];
+            return failures.reduce(function(chain, failure) {
+                return chain.then(function() {
+                    return showAlert(problems, failure.message, failure, function(view) {
+                        if (bodyText(view) !== config.unexpectedtext) {
+                            problems.push('body ' + bodyText(view));
+                        }
+                    });
+                }).then(function() {
+                    if (!wasLogged(failure)) {
+                        problems.push(failure.message + ' not logged');
+                    }
+                });
+            }, Promise.resolve()).then(function() {
+                check('n', problems.length === 0, problems.join('; '));
+            });
+        },
+        // (o) userError() shows its message; an empty message shows the generic one.
+        function() {
+            var problems = [];
+            var expected = [
+                [Network.userError('Translated text'), 'Translated text'],
+                [Network.userError(''), config.unexpectedtext],
+                [{errorcode: 'x', message: ''}, config.unexpectedtext],
+            ];
+            return expected.reduce(function(chain, item) {
+                return chain.then(function() {
+                    return showAlert(problems, item[1], item[0], function(view) {
+                        if (bodyText(view) !== item[1]) {
+                            problems.push('expected ' + item[1] + ', got ' + bodyText(view));
+                        }
+                    });
+                });
+            }, Promise.resolve()).then(function() {
+                check('o', problems.length === 0, problems.join('; '));
+            });
+        },
+        // (p) With developer debugging, a closed details section shows the escaped code and debug info.
+        function() {
+            var problems = [];
+            var details = function(view) {
+                return view.body.querySelector('[data-region="dixeo-error-details"]');
+            };
+            return withDebug(true, function() {
+                return showAlert(problems, 'nopermissions', permissionFailure(), function(view) {
+                    var section = details(view);
+                    if (!section || section.tagName !== 'DETAILS') {
+                        problems.push('no details');
+                        return;
+                    }
+                    if (section.open) {
+                        problems.push('details open');
+                    }
+                    if (section.textContent.indexOf('nopermissions') === -1 || section.textContent.indexOf('dbg-info') === -1) {
+                        problems.push('details text ' + section.textContent);
+                    }
+                    if (view.body.textContent.indexOf('line 1 of') !== -1) {
+                        problems.push('backtrace shown');
+                    }
+                }).then(function() {
+                    var failure = {errorcode: '<b>y</b>', message: 'm', debuginfo: payload};
+                    return showAlert(problems, 'payload', failure, function(view) {
+                        var section = details(view);
+                        if (!section) {
+                            problems.push('no payload details');
+                            return;
+                        }
+                        if (injected(section, ['img', 'b'])) {
+                            problems.push('details markup ' + section.innerHTML);
+                        }
+                        if (section.textContent.indexOf('<img') === -1 || section.textContent.indexOf('<b>y</b>') === -1) {
+                            problems.push('details text ' + section.textContent);
+                        }
+                        if (window.dixeoXss !== undefined) {
+                            problems.push('payload ran');
+                        }
+                    });
+                }).then(function() {
+                    return showAlert(problems, 'no code', Network.userError('t'), function(view) {
+                        if (details(view)) {
+                            problems.push('details without code or debug info');
+                        }
+                    });
+                });
+            }).then(function() {
+                check('p', problems.length === 0, problems.join('; '));
+            });
+        },
+        // (q) Only one error alert is open at a time; the next failure after it closes opens a new one.
+        function() {
+            var problems = [];
+            var first = {errorcode: 'x', message: 'first'};
+            var second = {errorcode: 'x', message: 'second'};
+            return Promise.all([alerts.exception(first), alerts.exception(second)]).then(function(results) {
+                var opened = results.filter(function(result) {
+                    return !!result;
+                });
+                if (opened.length !== 1 || results.indexOf(null) === -1) {
+                    problems.push('results ' + results.map(function(result) {
+                        return result ? 'modal' : String(result);
+                    }).join());
+                }
+                if (!wasLogged(first) || !wasLogged(second)) {
+                    problems.push('not logged');
+                }
+                return sleep(300).then(function() {
+                    var shown = document.querySelectorAll('.modal.show').length;
+                    if (shown !== 1) {
+                        problems.push(shown + ' dialogs shown');
+                    }
+                    opened.forEach(function(modal) {
+                        modal.destroy();
+                    });
+                    if (alertFlag() !== null) {
+                        problems.push('flag left ' + alertFlag());
+                    }
+                    return showAlert(problems, 'after close', {errorcode: 'x', message: 'third'}, function(view) {
+                        if (bodyText(view) !== 'third') {
+                            problems.push('third ' + bodyText(view));
+                        }
+                    });
+                });
+            }).then(function() {
+                check('q', problems.length === 0, problems.join('; '));
+            });
+        },
+        // (r) A lost connection still opens the connection alert while an error alert is open.
+        function() {
+            document.documentElement.dataset.dixeoErrorAlert = 'open';
+            return alerts.exception(connectionFailure).then(function(modal) {
+                var body = modal && modal.getBody ? modal.getBody()[0] : null;
+                var ok = !!body && body.textContent.indexOf(config.connectiontext) !== -1;
+                check('r', ok, body ? body.textContent : 'no modal');
+                if (modal) {
+                    modal.destroy();
+                }
+                delete document.documentElement.dataset.dixeoErrorAlert;
+            });
+        },
     ];
 
     checks.reduce(function(chain, next) {
@@ -315,7 +599,19 @@ require([networkChecksConfig.module, 'core/ajax', 'core/fragment', 'jquery'], fu
         });
     }, Promise.resolve()).then(function() {
         Ajax.call = originalCall;
+        Notification.exception = originalException;
+        window.console.error = originalConsoleError;
         write('DONE');
+        running.resolve();
+    });
+
+    document.getElementById('network-server-error').addEventListener('click', function() {
+        withDebug(false, function() {
+            return alerts.exception(permissionFailure());
+        });
+    });
+    document.getElementById('network-client-error').addEventListener('click', function() {
+        alerts.exception(new TypeError('x is undefined'));
     });
 });
 JS
@@ -323,4 +619,8 @@ JS
 
 echo $OUTPUT->header();
 echo html_writer::tag('pre', '', ['id' => 'network-results']);
+echo html_writer::tag('button', 'Trigger server error', ['type' => 'button', 'id' => 'network-server-error',
+    'class' => 'btn btn-secondary me-2 mr-2']);
+echo html_writer::tag('button', 'Trigger client error', ['type' => 'button', 'id' => 'network-client-error',
+    'class' => 'btn btn-secondary']);
 echo $OUTPUT->footer();
